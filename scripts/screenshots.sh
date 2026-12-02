@@ -51,4 +51,6 @@ adb shell am broadcast -a com.sivamani.duoisland.DEMO -p $PKG --es demo banner
 wait $REC
 sleep 1
 adb pull /sdcard/island.mp4 "$OUT/island.mp4" || true
+adb shell dumpsys window windows | grep -i -A3 duoisland > "$OUT/windows.txt" || true
+adb logcat -d -s DuoIsland:* AndroidRuntime:E > "$OUT/logcat.txt" || true
 ls -la "$OUT"

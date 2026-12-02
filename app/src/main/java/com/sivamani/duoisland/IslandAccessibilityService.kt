@@ -73,7 +73,9 @@ class IslandAccessibilityService : AccessibilityService() {
     private var catcher: View? = null
     private var catcherLp: WindowManager.LayoutParams? = null
     private val geometry = MutableStateFlow(Geometry())
+    // Fullscreen detection via overlay insets is unverified on Samsung, so it stays logged-only for now.
     private val statusBarVisible = MutableStateFlow(true)
+    private var rawStatusBarVisible = true
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -87,12 +89,14 @@ class IslandAccessibilityService : AccessibilityService() {
 
     private val demoReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            android.util.Log.d("DuoIsland", "demo ${intent.getStringExtra("demo")}")
             intent.getStringExtra("demo")?.let { Demo.apply(it, 60_000) }
         }
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        android.util.Log.d("DuoIsland", "service connected")
         Prefs.init(this)
         wm = getSystemService(WindowManager::class.java)
         geometry.value = measureGeometry()
@@ -172,7 +176,9 @@ class IslandAccessibilityService : AccessibilityService() {
         root.addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         // Fullscreen detection: when an app hides the status bar, hide the island too.
         root.setOnApplyWindowInsetsListener { v, insets ->
-            statusBarVisible.value = insets.isVisible(WindowInsets.Type.statusBars())
+            val visible = insets.isVisible(WindowInsets.Type.statusBars())
+            android.util.Log.d("DuoIsland", "insets statusBarVisible=$visible")
+            rawStatusBarVisible = visible
             v.onApplyWindowInsets(insets)
         }
         val g = geometry.value
@@ -214,6 +220,7 @@ class IslandAccessibilityService : AccessibilityService() {
 
     private fun applyWindows(snap: Snapshot) {
         val (s, g, p, barVisible) = snap
+        android.util.Log.d("DuoIsland", "apply content=${s.content.key} expanded=${s.expanded} geo=$g bar=$barVisible")
         val hidden = p.hideInFullscreen && (g.landscape || !barVisible)
 
         // Render window: only size changes with the screen (fold/unfold), never with the animation.
