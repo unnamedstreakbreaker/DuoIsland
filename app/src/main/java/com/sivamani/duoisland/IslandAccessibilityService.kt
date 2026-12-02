@@ -9,10 +9,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.media.session.PlaybackState
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowInsets
@@ -74,6 +76,7 @@ class IslandAccessibilityService : AccessibilityService() {
     private var lp: WindowManager.LayoutParams? = null
     private var shrinkJob: Job? = null
     private val geometry = MutableStateFlow(Geometry())
+    private var maxRefreshHz = 120f
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -90,6 +93,10 @@ class IslandAccessibilityService : AccessibilityService() {
         Prefs.init(this)
         wm = getSystemService(WindowManager::class.java)
         geometry.value = measureGeometry()
+        maxRefreshHz = runCatching {
+            getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+                .supportedModes.maxOf { it.refreshRate }
+        }.getOrDefault(120f)
         owner.start()
         attachOverlay()
         ContextCompat.registerReceiver(
@@ -172,12 +179,13 @@ class IslandAccessibilityService : AccessibilityService() {
         shrinkJob?.cancel()
         val growW = max(params.width, wantW)
         val growH = max(params.height, wantH)
+        // Run at the panel's top refresh rate (120 Hz on Fold7) only while the island is moving.
+        params.preferredRefreshRate = maxRefreshHz
         place(params, growW, growH, g, p, touchable)
-        if (growW != wantW || growH != wantH) {
-            shrinkJob = scope.launch {
-                delay(IslandSpec.SETTLE_MS)
-                place(params, wantW, wantH, g, p, touchable)
-            }
+        shrinkJob = scope.launch {
+            delay(IslandSpec.SETTLE_MS)
+            params.preferredRefreshRate = 0f // back to system default (adaptive) to save battery
+            place(params, wantW, wantH, g, p, touchable)
         }
     }
 

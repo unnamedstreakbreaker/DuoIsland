@@ -3,6 +3,15 @@ package com.sivamani.duoisland
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.core.animateDp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -87,7 +96,7 @@ object IslandSpec {
     val COMPACT = DpSize(206.dp, 36.dp)
     val SIDE_MARGIN = 12.dp
     val BOTTOM_MARGIN = 24.dp
-    const val SETTLE_MS = 650L
+    const val SETTLE_MS = 900L
     private val MAX_WIDE = 400.dp
 
     fun size(s: IslandUiState, screenW: Dp, scale: Float): DpSize {
@@ -105,8 +114,14 @@ object IslandSpec {
     fun corner(size: DpSize): Dp = if (size.height <= 48.dp) size.height / 2 else 42.dp
 }
 
-/** iOS-like spring: quick, with a hint of overshoot, no wobble. */
-private fun <T> islandSpring() = spring<T>(dampingRatio = 0.76f, stiffness = 340f)
+/*
+ * iOS-matched springs. SwiftUI's spring(response:dampingFraction:) maps to
+ * stiffness = (2π / response)², dampingRatio = dampingFraction (mass 1).
+ * Expand: response ≈ 0.45 s, damping 0.74 → a soft, slightly bouncy open.
+ * Collapse: response ≈ 0.38 s, damping 0.88 → quicker, settles without wobble.
+ */
+private val ExpandSpring = spring<Dp>(dampingRatio = 0.74f, stiffness = 195f, visibilityThreshold = 0.1.dp)
+private val CollapseSpring = spring<Dp>(dampingRatio = 0.88f, stiffness = 275f, visibilityThreshold = 0.1.dp)
 
 @Composable
 fun IslandHost(geometry: StateFlow<Geometry>, onAction: (IslandAction) -> Unit) {
@@ -116,6 +131,7 @@ fun IslandHost(geometry: StateFlow<Geometry>, onAction: (IslandAction) -> Unit) 
     IslandPill(state, geo.widthDp.dp, prefs, prefs.hideInLandscape && geo.landscape, onAction)
 }
 
+@OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun IslandPill(
     state: IslandUiState,
@@ -126,32 +142,52 @@ fun IslandPill(
 ) {
     val hidden = forceHidden || (state.content is IslandContent.Idle && !prefs.showIdle)
     val target = IslandSpec.size(state, screenW, prefs.scale)
-    val w by animateDpAsState(target.width, islandSpring(), label = "w")
-    val h by animateDpAsState(target.height, islandSpring(), label = "h")
-    val corner by animateDpAsState(IslandSpec.corner(target), islandSpring(), label = "r")
-    val shadow by animateDpAsState(if (target.height > 48.dp) 20.dp else 0.dp, tween(300), label = "s")
-    val alpha by animateFloatAsState(if (hidden) 0f else 1f, tween(220), label = "a")
+
+    // Pick the spring by direction, like iOS (bouncier open, firmer close).
+    // Decided once per target change (no state feedback, so the spring can't flip mid-flight).
+    val previous = remember { arrayOf(target) }
+    val spec = remember(target) {
+        val growing = target.height > previous[0].height || target.width > previous[0].width
+        previous[0] = target
+        if (growing) ExpandSpring else CollapseSpring
+    }
+
+    // These are read only in the layout/draw phases below, so animating them never recomposes.
+    val wState = animateDpAsState(target.width, spec, label = "w")
+    val hState = animateDpAsState(target.height, spec, label = "h")
+    val rState = animateDpAsState(IslandSpec.corner(target), spec, label = "r")
+    val shadowState = animateDpAsState(if (target.height > 48.dp) 22.dp else 0.dp, tween(320), label = "s")
+    val alphaState = animateFloatAsState(if (hidden) 0f else 1f, tween(240), label = "a")
     var pressed by remember { mutableStateOf(false) }
-    val press by animateFloatAsState(
+    val pressState = animateFloatAsState(
         if (pressed) 0.95f else 1f,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        spring(dampingRatio = 0.6f, stiffness = 500f),
         label = "p",
     )
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(minOf(corner, h / 2))
+    LaunchedEffect(state.expanded) {
+        if (state.expanded) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(
             Modifier
-                .graphicsLayer {
-                    this.alpha = alpha
-                    scaleX = press * (if (hidden) 0.85f else 1f)
-                    scaleY = press * (if (hidden) 0.85f else 1f)
-                    transformOrigin = TransformOrigin(0.5f, 0f)
+                .layout { measurable, _ ->
+                    val w = wState.value.roundToPx()
+                    val h = hState.value.roundToPx()
+                    val placeable = measurable.measure(Constraints.fixed(w, h))
+                    layout(w, h) { placeable.place(0, 0) }
                 }
-                .size(w, h)
-                .shadow(shadow, shape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
-                .clip(shape)
+                .graphicsLayer {
+                    val s = pressState.value * (if (alphaState.value < 1f) 0.85f + 0.15f * alphaState.value else 1f)
+                    alpha = alphaState.value
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                    shape = RoundedCornerShape(minOf(rState.value.toPx(), hState.value.toPx() / 2f))
+                    clip = true
+                    shadowElevation = shadowState.value.toPx()
+                }
                 .background(Color.Black)
                 .pointerInput(Unit) {
                     detectTapGestures(
@@ -180,16 +216,25 @@ fun IslandPill(
                 targetState = state,
                 contentKey = { it.content.key + if (it.expanded) "+x" else "" },
                 transitionSpec = {
-                    (fadeIn(tween(220, delayMillis = 110)) +
-                        scaleIn(tween(360, delayMillis = 50, easing = FastOutSlowInEasing), initialScale = 0.88f))
-                        .togetherWith(fadeOut(tween(90)) + scaleOut(tween(160), targetScale = 0.92f))
+                    (fadeIn(tween(240, delayMillis = 90)) +
+                        scaleIn(spring(dampingRatio = 0.8f, stiffness = 260f), initialScale = 0.86f))
+                        .togetherWith(fadeOut(tween(110)) + scaleOut(tween(180), targetScale = 0.9f))
                         .using(SizeTransform(clip = false))
                 },
                 contentAlignment = Alignment.TopCenter,
                 label = "content",
             ) { s ->
-                // Lay content out at its final size so it never reflows while the pill springs open.
-                Box(Modifier.requiredSize(IslandSpec.size(s, screenW, prefs.scale))) {
+                // iOS-style "gooey" swap: outgoing content blurs away, incoming sharpens in.
+                val blurState = transition.animateDp(
+                    transitionSpec = { tween(if (targetState == EnterExitState.Visible) 300 else 140) },
+                    label = "blur",
+                ) { st -> if (st == EnterExitState.Visible) 0.dp else 8.dp }
+                // Laid out at its final size so it never reflows while the pill springs.
+                Box(
+                    Modifier
+                        .requiredSize(IslandSpec.size(s, screenW, prefs.scale))
+                        .blur(blurState.value, BlurredEdgeTreatment.Unbounded),
+                ) {
                     when (val c = s.content) {
                         IslandContent.Idle -> Unit
                         is IslandContent.Media -> if (s.expanded) MediaExpanded(c.info, onAction) else MediaCompact(c.info)
