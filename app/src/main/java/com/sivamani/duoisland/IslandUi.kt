@@ -42,6 +42,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -413,15 +416,8 @@ private fun SkipGlyph(forward: Boolean) = Canvas(Modifier.size(width = 26.dp, he
 }
 
 @Composable
-private fun PhoneGlyph(color: Color, size: Dp) = Canvas(Modifier.size(size)) {
-    val stroke = this.size.width * 0.22f
-    drawArc(
-        color, startAngle = 110f, sweepAngle = 140f, useCenter = false,
-        topLeft = Offset(stroke / 2, stroke / 2),
-        size = androidx.compose.ui.geometry.Size(this.size.width - stroke, this.size.height - stroke),
-        style = Stroke(stroke, cap = StrokeCap.Round),
-    )
-}
+private fun PhoneGlyph(color: Color, size: Dp) =
+    Icon(Icons.Filled.Call, contentDescription = null, tint = color, modifier = Modifier.size(size))
 
 @Composable
 private fun BoltGlyph(color: Color, size: Dp) = Canvas(Modifier.size(size)) {

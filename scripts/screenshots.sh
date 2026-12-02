@@ -13,9 +13,9 @@ adb shell settings put secure enabled_accessibility_services $PKG/$PKG.IslandAcc
 adb shell settings put secure accessibility_enabled 1
 sleep 6
 
-adb shell am start -n $PKG/.MainActivity
-sleep 6
-adb exec-out screencap -p > "$OUT/00-settings.png"
+# Let the emulator settle (avoids launcher "not responding" dialogs in shots).
+sleep 20
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 
 i=1
 for s in idle media media_expanded banner call call_expanded charging; do
@@ -24,6 +24,13 @@ for s in idle media media_expanded banner call call_expanded charging; do
   adb exec-out screencap -p > "$OUT/0${i}-$s.png"
   i=$((i+1))
 done
+
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
+adb shell am start -n $PKG/.MainActivity --es demo idle
+sleep 6
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
+sleep 1
+adb exec-out screencap -p > "$OUT/00-settings.png"
 
 # Short clip of the expand/collapse spring.
 adb shell am start -n $PKG/.MainActivity --es demo media --ez background true

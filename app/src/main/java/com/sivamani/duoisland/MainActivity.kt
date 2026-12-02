@@ -107,10 +107,11 @@ object Demo {
     )
 
     fun apply(name: String, ms: Long) {
-        IslandBus.setCall(null); IslandBus.setMedia(null); IslandBus.dismissTransient()
+        IslandBus.demoPinned = name.startsWith("media")
+        IslandBus.setCall(null); IslandBus.setMedia(null, fromDemo = true); IslandBus.dismissTransient()
         when (name) {
-            "media" -> IslandBus.setMedia(media())
-            "media_expanded" -> { IslandBus.setMedia(media()); IslandBus.setExpanded(true) }
+            "media" -> IslandBus.setMedia(media(), fromDemo = true)
+            "media_expanded" -> { IslandBus.setMedia(media(), fromDemo = true); IslandBus.setExpanded(true) }
             "call" -> IslandBus.setCall(CallInfo("Amma", System.currentTimeMillis() - 83_000, false, null))
             "call_expanded" -> {
                 IslandBus.setCall(CallInfo("Amma", System.currentTimeMillis() - 83_000, false, null)); IslandBus.setExpanded(true)

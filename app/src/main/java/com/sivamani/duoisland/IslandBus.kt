@@ -99,7 +99,11 @@ object IslandBus {
     private val _state = MutableStateFlow(IslandUiState())
     val state: StateFlow<IslandUiState> = _state.asStateFlow()
 
-    fun setMedia(info: MediaInfo?) {
+    /** Set by debug demos so the real media listener can't overwrite the demo track. */
+    var demoPinned = false
+
+    fun setMedia(info: MediaInfo?, fromDemo: Boolean = false) {
+        if (demoPinned && !fromDemo) return
         media = info; publish()
     }
 
