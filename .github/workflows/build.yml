@@ -1,0 +1,89 @@
+name: Build APK + screenshots
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["screenshots/**", "README.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Build debug + release APKs
+        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
+
+      - name: Privacy check — APK must not request INTERNET
+        run: |
+          AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt2 | tail -1)
+          $AAPT dump permissions app/build/outputs/apk/release/app-release.apk | tee perms.txt
+          if grep -q "android.permission.INTERNET" perms.txt; then echo "INTERNET permission found!"; exit 1; fi
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/screenshots.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: duo-island
+          path: |
+            app/build/outputs/apk/release/*.apk
+            screenshots/
+
+      - name: Publish APK, screenshots
+        run: |
+          set -e
+          VERSION="v0.1.${{ github.run_number }}"
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/DuoIsland-$VERSION.apk
+          git config user.name "duo-island-ci"
+          git config user.email "ci@users.noreply.github.com"
+          # Screenshots into main
+          git add screenshots
+          git commit -m "Screenshots for $VERSION [skip ci]" || true
+          git push origin HEAD:main || true
+          # Latest APK on an orphan 'apk' branch (easy direct download)
+          git checkout --orphan apk
+          git rm -rf --cached . > /dev/null
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name out -exec rm -rf {} +
+          cp out/*.apk DuoIsland-latest.apk
+          git add DuoIsland-latest.apk
+          git commit -m "APK $VERSION"
+          git push -f origin apk
+          # GitHub Release
+          gh release create "$VERSION" out/DuoIsland-$VERSION.apk --title "Duo Island $VERSION" --notes "Private sideload build. No INTERNET permission." || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

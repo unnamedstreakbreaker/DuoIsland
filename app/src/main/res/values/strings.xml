@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Duo Island</string>
+    <string name="a11y_description">Draws the Duo Island pill around the front camera. It does not read screen content and has no internet access.</string>
+</resources>
