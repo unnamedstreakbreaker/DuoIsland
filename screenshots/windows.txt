@@ -1,0 +1,49 @@
+  Window #2 Window{e46a6d8 u0 DuoIslandTouch}:
+    mDisplayId=0 rootTaskId=1 mSession=Session{7f85979 3115:u0a10192} mClient=android.os.BinderProxy@b97c1bb
+    mOwnerUid=10192 showForAllUsers=false package=com.sivamani.duoisland appop=NONE
+    mAttrs={(0,0)(529x194) gr=TOP START CENTER sim={adjust=pan} layoutInDisplayCutoutMode=always ty=2032 fmt=TRANSLUCENT
+      fl=NOT_FOCUSABLE NOT_TOUCHABLE NOT_TOUCH_MODAL LAYOUT_IN_SCREEN LAYOUT_NO_LIMITS HARDWARE_ACCELERATED
+      pfl=USE_BLAST FIT_INSETS_CONTROLLED
+--
+    WindowStateAnimator{f32b331 DuoIslandTouch}:
+      mSurface=Surface(name=DuoIslandTouch)/@0x4156a16
+      Surface: shown=true layer=0 alpha=1.0 rect=(0.0,0.0)  transform=(1.0, 0.0, 0.0, 1.0)
+      mDrawState=HAS_DRAWN       mLastHidden=false
+      mEnterAnimationPending=false      mSystemDecorRect=[0,0][0,0]
+--
+  Window #3 Window{77fc2f2 u0 DuoIsland}:
+    mDisplayId=0 rootTaskId=1 mSession=Session{7f85979 3115:u0a10192} mClient=android.os.BinderProxy@6b5b5fd
+    mOwnerUid=10192 showForAllUsers=false package=com.sivamani.duoisland appop=NONE
+    mAttrs={(0,0)(1080x635) gr=TOP START CENTER sim={adjust=pan} layoutInDisplayCutoutMode=always ty=2032 fmt=TRANSLUCENT
+      fl=NOT_FOCUSABLE NOT_TOUCH_MODAL LAYOUT_IN_SCREEN LAYOUT_NO_LIMITS WATCH_OUTSIDE_TOUCH HARDWARE_ACCELERATED
+      pfl=USE_BLAST FIT_INSETS_CONTROLLED
+--
+    WindowStateAnimator{6750f97 DuoIsland}:
+      mSurface=Surface(name=DuoIsland)/@0x61d584
+      Surface: shown=true layer=0 alpha=1.0 rect=(0.0,0.0)  transform=(1.0, 0.0, 0.0, 1.0)
+      mDrawState=HAS_DRAWN       mLastHidden=false
+      mEnterAnimationPending=false      mSystemDecorRect=[0,0][0,0]
+--
+  Window #13 Window{29312e1 u0 com.sivamani.duoisland/com.sivamani.duoisland.MainActivity}:
+    mDisplayId=0 rootTaskId=8 mSession=Session{7f85979 3115:u0a10192} mClient=android.os.BinderProxy@56ba448
+    mOwnerUid=10192 showForAllUsers=false package=com.sivamani.duoisland appop=NONE
+    mAttrs={(0,0)(fillxfill) sim={adjust=pan forwardNavigation} layoutInDisplayCutoutMode=always ty=BASE_APPLICATION wanim=0x10302fe
+      fl=LAYOUT_IN_SCREEN LAYOUT_INSET_DECOR SPLIT_TOUCH HARDWARE_ACCELERATED DRAWS_SYSTEM_BAR_BACKGROUNDS
+      pfl=NO_MOVE_ANIMATION FORCE_DRAW_STATUS_BAR_BACKGROUND USE_BLAST APPEARANCE_CONTROLLED FIT_INSETS_CONTROLLED
+--
+    mBaseLayer=21000 mSubLayer=0    mToken=ActivityRecord{8d0b765 u0 com.sivamani.duoisland/.MainActivity t8}
+    mActivityRecord=ActivityRecord{8d0b765 u0 com.sivamani.duoisland/.MainActivity t8}
+    drawnStateEvaluated=true    mightAffectAllDrawn=true
+    mViewVisibility=0x8 mHaveFrame=true mObscured=false
+    mGivenContentInsets=[0,0][0,0] mGivenVisibleInsets=[0,0][0,0]
+--
+    WindowStateAnimator{a7c2cd9 com.sivamani.duoisland/com.sivamani.duoisland.MainActivity}:
+      mDrawState=NO_SURFACE       mLastHidden=true
+      mEnterAnimationPending=false      mSystemDecorRect=[0,0][0,0]
+    mForceSeamlesslyRotate=false seamlesslyRotate: pending=null    isOnScreen=false
+--
+     topApp=ActivityRecord{8d0b765 u0 com.sivamani.duoisland/.MainActivity t8}
+     snapshot=TaskSnapshot{ mId=1796224669919 mCaptureTime=117221849639 mTopActivityComponent=com.sivamani.duoisland/.MainActivity mSnapshot=android.hardware.HardwareBuffer@7a68bfe (864x1920) mColorSpace=sRGB IEC61966-2.1 (id=0, model=RGB) mOrientation=1 mRotation=0 mTaskSize=Point(1080, 2400) mContentInsets=[0,136][0,63] mLetterboxInsets=[0,0][0,0] mIsLowResolution=false mIsRealSnapshot=true mWindowingMode=1 mAppearance=24 mIsTranslucent=false mHasImeSurface=false
+ mHighResSnapshotScale=0.6
+ mSnapshotEnabled=false
+ SnapshotCache Activity

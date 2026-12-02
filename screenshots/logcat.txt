@@ -1,0 +1,27 @@
+--------- beginning of main
+12-02 15:16:42.841  3115  3115 D DuoIsland: service connected
+12-02 15:16:44.391  3115  3115 D DuoIsland: insets statusBarVisible=false
+12-02 15:16:45.486  3115  3115 D DuoIsland: apply content=idle expanded=false geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
+12-02 15:17:05.784  3115  3115 D DuoIsland: demo idle
+12-02 15:17:11.311  3115  3115 D DuoIsland: demo media
+12-02 15:17:11.320  3115  3115 D DuoIsland: apply content=media expanded=false geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
+12-02 15:17:16.723  3115  3115 D DuoIsland: demo media_expanded
+12-02 15:17:16.952  3115  3115 D DuoIsland: apply content=media expanded=true geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
+12-02 15:17:22.506  3115  3115 D DuoIsland: demo banner
+12-02 15:17:22.727  3115  3115 D DuoIsland: apply content=banner-89645202042 expanded=false geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
+12-02 15:17:27.476  3115  3115 D DuoIsland: demo call
+12-02 15:17:27.631  3115  3115 D DuoIsland: apply content=call expanded=false geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
+12-02 15:17:32.420  3115  3115 D DuoIsland: demo call_expanded
+12-02 15:17:32.422  3115  3115 D DuoIsland: apply content=call expanded=true geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
+12-02 15:17:36.594  3115  3115 D DuoIsland: demo charging
+12-02 15:17:36.634  3115  3115 D DuoIsland: apply content=charging expanded=false geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
+12-02 15:17:40.847  3115  3115 D DuoIsland: demo idle
+12-02 15:17:40.852  3115  3115 D DuoIsland: apply content=idle expanded=false geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
+12-02 15:17:51.971  3115  3115 D DuoIsland: demo media
+12-02 15:17:52.125  3115  3115 D DuoIsland: apply content=media expanded=false geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
+12-02 15:17:55.318  3115  3115 D DuoIsland: demo media_expanded
+12-02 15:17:55.581  3115  3115 D DuoIsland: apply content=media expanded=true geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
+12-02 15:17:58.136  3115  3115 D DuoIsland: demo media
+12-02 15:17:58.501  3115  3115 D DuoIsland: apply content=media expanded=false geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
+12-02 15:17:59.801  3115  3115 D DuoIsland: demo banner
+12-02 15:18:00.202  3115  3115 D DuoIsland: apply content=banner-126936001411 expanded=false geo=Geometry(widthPx=1080, heightPx=2400, density=2.625, cameraX=68, cameraY=68, cutoutWDp=51.809525, cutoutHDp=51.809525, statusBarDp=51.809525, landscape=false) bar=true
