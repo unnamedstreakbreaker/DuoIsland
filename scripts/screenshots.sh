@@ -18,31 +18,36 @@ sleep 20
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 
 i=1
+adb shell input keyevent KEYCODE_HOME
+sleep 2
 for s in idle media media_expanded banner call call_expanded charging; do
-  adb shell am start -n $PKG/.MainActivity --es demo $s --ez background true
-  sleep 4
+  adb shell am broadcast -a com.sivamani.duoisland.DEMO -p $PKG --es demo $s
+  sleep 3
   adb exec-out screencap -p > "$OUT/0${i}-$s.png"
   i=$((i+1))
 done
 
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
-adb shell am start -n $PKG/.MainActivity --es demo idle
+adb shell am broadcast -a com.sivamani.duoisland.DEMO -p $PKG --es demo idle
+adb shell am start -n $PKG/.MainActivity
 sleep 6
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 sleep 1
 adb exec-out screencap -p > "$OUT/00-settings.png"
 
 # Short clip of the expand/collapse spring.
-adb shell am start -n $PKG/.MainActivity --es demo media --ez background true
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+adb shell am broadcast -a com.sivamani.duoisland.DEMO -p $PKG --es demo media
 sleep 2
 adb shell screenrecord --time-limit 7 /sdcard/island.mp4 &
 REC=$!
 sleep 1
-adb shell am start -n $PKG/.MainActivity --es demo media_expanded --ez background true
+adb shell am broadcast -a com.sivamani.duoisland.DEMO -p $PKG --es demo media_expanded
 sleep 2.5
-adb shell am start -n $PKG/.MainActivity --es demo media --ez background true
+adb shell am broadcast -a com.sivamani.duoisland.DEMO -p $PKG --es demo media
 sleep 1.5
-adb shell am start -n $PKG/.MainActivity --es demo banner --ez background true
+adb shell am broadcast -a com.sivamani.duoisland.DEMO -p $PKG --es demo banner
 wait $REC
 sleep 1
 adb pull /sdcard/island.mp4 "$OUT/island.mp4" || true

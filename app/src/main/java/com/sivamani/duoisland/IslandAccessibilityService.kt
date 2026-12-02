@@ -1,6 +1,7 @@
 package com.sivamani.duoisland
 
 import android.accessibilityservice.AccessibilityService
+import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -9,21 +10,20 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.PixelFormat
-import android.hardware.display.DisplayManager
 import android.media.session.PlaybackState
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
-import android.view.Display
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -32,51 +32,48 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import kotlin.math.max
 import kotlin.math.roundToInt
-
-data class Geometry(
-    val widthPx: Int = 1080,
-    val heightPx: Int = 2400,
-    val density: Float = 2.625f,
-    val cameraX: Int = 540,
-    val cameraY: Int = 40,
-    val landscape: Boolean = false,
-) {
-    val widthDp: Float get() = widthPx / density
-}
 
 sealed interface IslandAction {
     data object Tap : IslandAction
     data object LongPress : IslandAction
     data object SwipeUp : IslandAction
+    data object Outside : IslandAction
     data object PlayPause : IslandAction
     data object Next : IslandAction
     data object Previous : IslandAction
     data object OpenMediaApp : IslandAction
 }
 
+/** Press state from the touch-catcher window, so the drawn pill can "squish" like iOS. */
+object IslandTouch {
+    val pressed = MutableStateFlow(false)
+}
+
 /**
- * Hosts the island in a TYPE_ACCESSIBILITY_OVERLAY window that sits on top of the status bar,
- * centred on the punch-hole camera of whichever screen (cover or inner) is active.
+ * Two windows:
+ *  - render window: full width, fixed height, never resized while animating (resizing is what caused stutter).
+ *    It only takes touches while the island is expanded or showing an alert.
+ *  - catcher window: a small invisible window exactly over the compact pill, so the status bar
+ *    around it stays usable.
  */
 class IslandAccessibilityService : AccessibilityService() {
 
     private val scope = MainScope()
     private lateinit var wm: WindowManager
     private val owner = OverlayLifecycleOwner()
-    private var root: OverlayRoot? = null
-    private var lp: WindowManager.LayoutParams? = null
-    private var shrinkJob: Job? = null
+    private var renderRoot: OverlayRoot? = null
+    private var renderLp: WindowManager.LayoutParams? = null
+    private var catcher: View? = null
+    private var catcherLp: WindowManager.LayoutParams? = null
     private val geometry = MutableStateFlow(Geometry())
-    private var maxRefreshHz = 120f
+    private val statusBarVisible = MutableStateFlow(true)
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -88,25 +85,37 @@ class IslandAccessibilityService : AccessibilityService() {
         }
     }
 
+    private val demoReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            intent.getStringExtra("demo")?.let { Demo.apply(it, 60_000) }
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         Prefs.init(this)
         wm = getSystemService(WindowManager::class.java)
         geometry.value = measureGeometry()
-        maxRefreshHz = runCatching {
-            getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
-                .supportedModes.maxOf { it.refreshRate }
-        }.getOrDefault(120f)
         owner.start()
-        attachOverlay()
+        attachRenderWindow()
+        attachCatcherWindow()
         ContextCompat.registerReceiver(
             this, powerReceiver, IntentFilter(Intent.ACTION_POWER_CONNECTED), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        // Debug builds only: lets the CI script drive demo states with `am broadcast`. Never in release.
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            ContextCompat.registerReceiver(
+                this, demoReceiver, IntentFilter("com.sivamani.duoisland.DEMO"), ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
         scope.launch {
-            combine(IslandBus.state, geometry, Prefs.state) { s, g, p -> Triple(s, g, p) }
-                .collect { (s, g, p) -> layout(s, g, p) }
+            combine(IslandBus.state, geometry, Prefs.state, statusBarVisible) { s, g, p, bar ->
+                Snapshot(s, g, p, bar)
+            }.collect { applyWindows(it) }
         }
     }
+
+    private data class Snapshot(val s: IslandUiState, val g: Geometry, val p: IslandPrefs, val barVisible: Boolean)
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
@@ -115,94 +124,133 @@ class IslandAccessibilityService : AccessibilityService() {
         super.onConfigurationChanged(newConfig)
         // Fold / unfold / rotate: re-find the camera. Metrics settle a moment after the change.
         geometry.value = measureGeometry()
-        scope.launch { delay(350); geometry.value = measureGeometry() }
+        scope.launch {
+            delay(300); geometry.value = measureGeometry()
+            delay(500); geometry.value = measureGeometry()
+        }
     }
 
     override fun onDestroy() {
         scope.cancel()
         runCatching { unregisterReceiver(powerReceiver) }
-        root?.let { runCatching { wm.removeViewImmediate(it) } }
-        root = null
+        runCatching { unregisterReceiver(demoReceiver) }
+        renderRoot?.let { runCatching { wm.removeViewImmediate(it) } }
+        catcher?.let { runCatching { wm.removeViewImmediate(it) } }
+        renderRoot = null
+        catcher = null
         owner.destroy()
         super.onDestroy()
     }
 
-    // ---------------------------------------------------------------- window
+    // ---------------------------------------------------------------- windows
 
-    private fun attachOverlay() {
+    private fun baseFlags() =
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+
+    private fun overlayParams(w: Int, h: Int, extraFlags: Int) = WindowManager.LayoutParams(
+        w, h,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        baseFlags() or extraFlags,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        fitInsetsTypes = 0
+    }
+
+    private fun attachRenderWindow() {
         val compose = ComposeView(this).apply {
-            setContent { IslandHost(geometry, ::handle) }
+            setContent { IslandHost(geometry, statusBarVisible, ::handle) }
         }
-        val r = OverlayRoot(this) {
-            if (IslandBus.state.value.expanded) IslandBus.setExpanded(false)
+        val root = OverlayRoot(this) { handle(IslandAction.Outside) }
+        root.setViewTreeLifecycleOwner(owner)
+        root.setViewTreeSavedStateRegistryOwner(owner)
+        root.addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // Fullscreen detection: when an app hides the status bar, hide the island too.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            statusBarVisible.value = insets.isVisible(WindowInsets.Type.statusBars())
+            v.onApplyWindowInsets(insets)
         }
-        r.setViewTreeLifecycleOwner(owner)
-        r.setViewTreeSavedStateRegistryOwner(owner)
-        r.addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-
         val g = geometry.value
-        val params = WindowManager.LayoutParams(
-            px(IslandSpec.IDLE.width + IslandSpec.SIDE_MARGIN * 2, g),
-            px(IslandSpec.IDLE.height + IslandSpec.BOTTOM_MARGIN, g),
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            fitInsetsTypes = 0
-            title = "DuoIsland"
-        }
-        lp = params
-        wm.addView(r, params)
-        root = r
+        val lp = overlayParams(
+            g.widthPx, IslandSpec.windowHeightPx(g),
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+        ).apply { title = "DuoIsland" }
+        renderLp = lp
+        wm.addView(root, lp)
+        renderRoot = root
     }
 
-    /**
-     * Window grows instantly (so the spring animation is never clipped) and shrinks only after
-     * the collapse animation has settled — that's what keeps it buttery.
-     */
-    private fun layout(s: IslandUiState, g: Geometry, p: IslandPrefs) {
-        val params = lp ?: return
-        val hidden = (p.hideInLandscape && g.landscape) || (s.content is IslandContent.Idle && !p.showIdle)
-        val size = IslandSpec.size(s, g.widthDp.dp, p.scale)
-        val wantW = px(size.width + IslandSpec.SIDE_MARGIN * 2, g)
-        val wantH = px(size.height + IslandSpec.BOTTOM_MARGIN, g)
-        val touchable = !hidden && s.content !is IslandContent.Idle
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachCatcherWindow() {
+        val view = View(this)
+        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                handle(IslandAction.Tap); return true
+            }
+            override fun onLongPress(e: MotionEvent) {
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                handle(IslandAction.LongPress)
+            }
+        })
+        view.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> IslandTouch.pressed.value = true
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> IslandTouch.pressed.value = false
+            }
+            detector.onTouchEvent(ev)
+        }
+        val lp = overlayParams(1, 1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply { title = "DuoIslandTouch" }
+        catcherLp = lp
+        wm.addView(view, lp)
+        catcher = view
+    }
 
-        shrinkJob?.cancel()
-        val growW = max(params.width, wantW)
-        val growH = max(params.height, wantH)
-        // Run at the panel's top refresh rate (120 Hz on Fold7) only while the island is moving.
-        params.preferredRefreshRate = maxRefreshHz
-        place(params, growW, growH, g, p, touchable)
-        shrinkJob = scope.launch {
-            delay(IslandSpec.SETTLE_MS)
-            params.preferredRefreshRate = 0f // back to system default (adaptive) to save battery
-            place(params, wantW, wantH, g, p, touchable)
+    private fun applyWindows(snap: Snapshot) {
+        val (s, g, p, barVisible) = snap
+        val hidden = p.hideInFullscreen && (g.landscape || !barVisible)
+
+        // Render window: only size changes with the screen (fold/unfold), never with the animation.
+        renderLp?.let { lp ->
+            val w = g.widthPx
+            val h = IslandSpec.windowHeightPx(g)
+            val touchable = !hidden && (s.expanded || s.content is IslandContent.Banner)
+            val flags = setTouchable(lp.flags, touchable)
+            if (lp.width != w || lp.height != h || lp.flags != flags) {
+                lp.width = w; lp.height = h; lp.x = 0; lp.y = 0; lp.flags = flags
+                renderRoot?.let { runCatching { wm.updateViewLayout(it, lp) } }
+            }
+        }
+
+        // Catcher: sits exactly on the compact pill.
+        catcherLp?.let { lp ->
+            val m = IslandSpec.metrics(g, p)
+            val pad = (6 * g.density).roundToInt()
+            val w = (m.compactW.value * g.density).roundToInt() + pad * 2
+            val h = (m.bar.value * g.density).roundToInt() + pad * 2
+            val cx = g.cameraX + (p.xOffsetDp * g.density).roundToInt()
+            val cy = g.cameraY + (p.yOffsetDp * g.density).roundToInt()
+            val touchable = !hidden && IslandSpec.isCompact(s)
+            val flags = setTouchable(lp.flags, touchable)
+            val x = (cx - w / 2).coerceAtLeast(0)
+            val y = (cy - h / 2).coerceAtLeast(0)
+            if (lp.width != w || lp.height != h || lp.x != x || lp.y != y || lp.flags != flags) {
+                lp.width = w; lp.height = h; lp.x = x; lp.y = y; lp.flags = flags
+                catcher?.let { runCatching { wm.updateViewLayout(it, lp) } }
+            }
+            if (!touchable) IslandTouch.pressed.value = false
         }
     }
 
-    private fun place(params: WindowManager.LayoutParams, w: Int, h: Int, g: Geometry, p: IslandPrefs, touchable: Boolean) {
-        val centerX = g.cameraX + (p.xOffsetDp * g.density).roundToInt()
-        val idleHalf = (IslandSpec.IDLE.height.value * p.scale * g.density / 2f).roundToInt()
-        params.width = w
-        params.height = h
-        params.x = (centerX - w / 2).coerceIn(0, max(0, g.widthPx - w))
-        params.y = (g.cameraY - idleHalf + (p.yOffsetDp * g.density).roundToInt()).coerceAtLeast(0)
-        params.flags = if (touchable) {
-            params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        } else {
-            params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
-        root?.let { if (it.isAttachedToWindow) runCatching { wm.updateViewLayout(it, params) } }
-    }
+    private fun setTouchable(flags: Int, touchable: Boolean) =
+        if (touchable) flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        else flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 
     private fun measureGeometry(): Geometry = runCatching {
         val m = wm.currentWindowMetrics
@@ -212,21 +260,27 @@ class IslandAccessibilityService : AccessibilityService() {
         val rect = insets.displayCutout?.boundingRects
             ?.filter { it.top < b.height() / 4 && it.width() < b.width() / 2 }
             ?.minByOrNull { it.top }
-        val statusBar = insets.getInsets(WindowInsets.Type.statusBars()).top
+        val statusBarPx = insets.getInsets(WindowInsets.Type.statusBars()).top
+        val sbDp = if (statusBarPx > 0) statusBarPx / density else 32f
         Geometry(
             widthPx = b.width(),
             heightPx = b.height(),
             density = density,
             cameraX = rect?.centerX() ?: (b.width() / 2),
-            cameraY = rect?.centerY() ?: if (statusBar > 0) statusBar / 2 else (20 * density).roundToInt(),
+            cameraY = rect?.centerY() ?: (sbDp * density / 2).roundToInt(),
+            cutoutWDp = (rect?.width() ?: 0) / density,
+            cutoutHDp = (rect?.height() ?: 0) / density,
+            statusBarDp = sbDp,
             landscape = b.width() > b.height(),
         )
     }.getOrElse {
         val dm = resources.displayMetrics
-        Geometry(dm.widthPixels, dm.heightPixels, dm.density, dm.widthPixels / 2, (20 * dm.density).roundToInt(), dm.widthPixels > dm.heightPixels)
+        Geometry(
+            widthPx = dm.widthPixels, heightPx = dm.heightPixels, density = dm.density,
+            cameraX = dm.widthPixels / 2, cameraY = (16 * dm.density).roundToInt(),
+            landscape = dm.widthPixels > dm.heightPixels,
+        )
     }
-
-    private fun px(dp: Dp, g: Geometry): Int = (dp.value * g.density).roundToInt()
 
     // ---------------------------------------------------------------- actions
 
@@ -244,7 +298,7 @@ class IslandAccessibilityService : AccessibilityService() {
                 IslandContent.Idle -> Unit
             }
             IslandAction.LongPress -> if (s.canExpand) IslandBus.setExpanded(true)
-            IslandAction.SwipeUp -> when {
+            IslandAction.SwipeUp, IslandAction.Outside -> when {
                 s.expanded -> IslandBus.setExpanded(false)
                 s.content is IslandContent.Banner || s.content is IslandContent.Charging -> IslandBus.dismissTransient()
             }
@@ -274,7 +328,7 @@ class IslandAccessibilityService : AccessibilityService() {
     }
 }
 
-/** Collapses the expanded island when you touch anywhere else. */
+/** Collapses the expanded island when you touch anywhere outside the render window. */
 private class OverlayRoot(context: Context, private val onOutside: () -> Unit) : FrameLayout(context) {
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {

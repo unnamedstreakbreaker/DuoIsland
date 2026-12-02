@@ -53,7 +53,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -179,9 +180,10 @@ private fun SettingsScreen() {
         }
 
         Section("Look") {
-            Toggle("Show idle pill", prefs.showIdle) { v -> Prefs.update { it.copy(showIdle = v) } }
-            Toggle("Hide in landscape / video", prefs.hideInLandscape) { v -> Prefs.update { it.copy(hideInLandscape = v) } }
-            Toggle("Hide content on lock screen", prefs.privateOnLock) { v -> Prefs.update { it.copy(privateOnLock = v) } }
+            Toggle("Show idle pill (off = just the camera)", prefs.showIdle) { v -> Prefs.update { it.copy(showIdle = v) } }
+            Toggle("Hide in fullscreen & landscape", prefs.hideInFullscreen) { v -> Prefs.update { it.copy(hideInFullscreen = v) } }
+            Toggle("Show notification alerts in island", prefs.showAlerts) { v -> Prefs.update { it.copy(showAlerts = v) } }
+            Toggle("Hide alert content on lock screen", prefs.privateOnLock) { v -> Prefs.update { it.copy(privateOnLock = v) } }
             SliderRow("Size", prefs.scale, 0.8f..1.3f, "%.2fx") { v -> Prefs.update { it.copy(scale = v) } }
             SliderRow("Nudge left / right", prefs.xOffsetDp, -40f..40f, "%.0f dp") { v -> Prefs.update { it.copy(xOffsetDp = v) } }
             SliderRow("Nudge up / down", prefs.yOffsetDp, -20f..20f, "%.0f dp") { v -> Prefs.update { it.copy(yOffsetDp = v) } }
@@ -226,12 +228,18 @@ private fun PreviewCard() {
             delay(2_200); i = (i + 1) % states.size
         }
     }
-    val screenW = LocalConfiguration.current.screenWidthDp.dp - 40.dp
-    Box(
-        Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(28.dp))
-            .background(Color(0xFF1C1C1E)).padding(top = 14.dp),
+    val prefs by Prefs.state.collectAsState()
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xFF1C1C1E)),
     ) {
-        IslandPill(states[i], screenW, Prefs.state.value.copy(showIdle = true), false) { a ->
+        val d = LocalDensity.current.density
+        val wPx = constraints.maxWidth
+        // Pretend the preview card is a phone screen with the camera at top-centre.
+        val geo = Geometry(
+            widthPx = wPx, heightPx = constraints.maxHeight, density = d,
+            cameraX = wPx / 2, cameraY = (22 * d).toInt(), cutoutWDp = 11f, cutoutHDp = 11f, statusBarDp = 34f,
+        )
+        IslandPill(states[i], geo, prefs.copy(xOffsetDp = 0f, yOffsetDp = 0f), false, false) { a ->
             if (a == IslandAction.Tap) paused = !paused
         }
         Text(

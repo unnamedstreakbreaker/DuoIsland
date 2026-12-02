@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
@@ -28,6 +29,7 @@ class IslandNotificationListener : NotificationListenerService() {
     private val component by lazy { ComponentName(this, IslandNotificationListener::class.java) }
     private var sessions: MediaSessionManager? = null
     private var controller: MediaController? = null
+    private val watched = LinkedHashMap<MediaSession.Token, MediaController>()
     private var callKey: String? = null
     private val alerted = HashSet<String>()
     private var lastArt: Bitmap? = null
@@ -54,7 +56,8 @@ class IslandNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         runCatching { sessions?.removeOnActiveSessionsChangedListener(sessionsChanged) }
-        controller?.unregisterCallback(mediaCallback)
+        watched.values.forEach { it.unregisterCallback(mediaCallback) }
+        watched.clear()
         controller = null
         IslandBus.mediaController = null
         IslandBus.setMedia(null)
@@ -68,20 +71,27 @@ class IslandNotificationListener : NotificationListenerService() {
         pick(list)
     }
 
+    /** Watch every active player, so whichever one starts playing takes the island. */
     private fun pick(list: List<MediaController>) {
-        val best = list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-            ?: list.firstOrNull()
-        if (best?.sessionToken != controller?.sessionToken) {
-            controller?.unregisterCallback(mediaCallback)
-            controller = best
-            best?.registerCallback(mediaCallback, handler)
-            IslandBus.mediaController = best
+        val tokens = list.map { it.sessionToken }.toSet()
+        watched.keys.filter { it !in tokens }.forEach { watched.remove(it)?.unregisterCallback(mediaCallback) }
+        list.forEach {
+            if (it.sessionToken !in watched) {
+                it.registerCallback(mediaCallback, handler)
+                watched[it.sessionToken] = it
+            }
         }
         pushMedia()
     }
 
     private fun pushMedia() {
         handler.removeCallbacksAndMessages(PAUSE_TOKEN)
+        val playing0 = watched.values.firstOrNull {
+            val st = it.playbackState?.state
+            st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+        }
+        controller = playing0 ?: controller?.takeIf { cur -> watched.containsKey(cur.sessionToken) }
+        IslandBus.mediaController = controller
         val c = controller
         val st = c?.playbackState
         val md = c?.metadata
@@ -131,6 +141,7 @@ class IslandNotificationListener : NotificationListenerService() {
         if (isCall(sbn)) {
             updateCall(sbn); return
         }
+        if (!Prefs.state.value.showAlerts) return
         val n = sbn.notification ?: return
         if (sbn.packageName == packageName) return
         if (sbn.isOngoing || (n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
